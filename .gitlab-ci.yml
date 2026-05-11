@@ -1,52 +1,21 @@
 stages:
-  - install
   - verify
 
-install_dependencies:
-  stage: install
+verify:
+  stage: verify
   script:
     - cd testflow-ai
     - npm ci --ignore-scripts
     - npx prisma generate
-  cache:
-    key: node-modules-$CI_COMMIT_REF_SLUG
-    paths:
-      - testflow-ai/node_modules/
-
-lint:
-  stage: verify
-  script:
-    - cd testflow-ai
     - npm run lint
-  cache:
-    key: node-modules-$CI_COMMIT_REF_SLUG
-    paths:
-      - testflow-ai/node_modules/
-    policy: pull
-
-typecheck:
-  stage: verify
-  script:
-    - cd testflow-ai
     - npm run typecheck
-  cache:
-    key: node-modules-$CI_COMMIT_REF_SLUG
-    paths:
-      - testflow-ai/node_modules/
-    policy: pull
-
-build:
-  stage: verify
-  script:
-    - cd testflow-ai
     - npm run build
-  cache:
-    key: node-modules-$CI_COMMIT_REF_SLUG
-    paths:
-      - testflow-ai/node_modules/
-    policy: pull
   variables:
     DATABASE_URL: "file:./testflow.db"
     NEXTAUTH_URL: "http://localhost:3000"
     NEXTAUTH_SECRET: "ci-build-placeholder-not-for-production-min-32-chars-xx"
     NEXT_PUBLIC_APP_URL: "http://localhost:3000"
+  cache:
+    key: node-modules-$CI_COMMIT_REF_SLUG
+    paths:
+      - testflow-ai/node_modules/
