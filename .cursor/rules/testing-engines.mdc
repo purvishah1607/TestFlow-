@@ -1,0 +1,67 @@
+---
+description: Testing engine and test runner conventions for TestFlow AI
+globs: testflow-ai/src/lib/testing/**/*.ts,testflow-ai/src/lib/engines/**/*.ts,testflow-ai/src/lib/test-runner.ts
+alwaysApply: false
+---
+
+# Testing Engine Conventions
+
+## Architecture Overview
+
+The test execution pipeline flows: **API request → JobQueue → test-runner.ts → category runners → engines → results → report-builder**.
+
+## Core Orchestrator
+
+`@/lib/test-runner.ts` is the main orchestrator (~1380 lines). It coordinates all category runners, manages progress publishing, and writes results back to the database. Understand this file before modifying any test flow.
+
+## Engines (`@/lib/engines/`)
+
+| Engine | File | Purpose |
+|--------|------|---------|
+| Playwright session | `playwright-session.ts` | Page navigation, screenshots, DOM capture |
+| Visual diff | `visual-diff.ts` | Pixel-level comparison using pixelmatch/pngjs |
+| OWASP ZAP | `zap.ts` | Security baseline scan (requires external ZAP server) |
+| AI Vision | `ai-vision.ts` | GPT-4 Vision analysis via OpenAI |
+
+## Category Runners (`@/lib/testing/`)
+
+Each runner implements a specific test category:
+
+| Runner | Purpose |
+|--------|---------|
+| `functional-tester.ts` | Functional testing (links, forms, navigation) |
+| `ux-tester.ts` | UX evaluation |
+| `seo-playwright-audit.ts` | SEO checks via Playwright |
+| `lighthouse-runner.ts` | Performance audits (Core Web Vitals) |
+| `security-input-probes.ts` | Input-based security probes |
+| `figma-comparator.ts` | Figma-to-live visual comparison |
+| `playwright-runner.ts` | General Playwright test execution |
+| `per-url-human-walkthrough.ts` | Per-URL walkthrough analysis |
+| `markup-reflection-probe.ts` | Markup reflection checks |
+
+## Supporting Modules
+
+- `device-browser-matrix.ts` — device/browser combinations for cross-browser testing
+- `playwright-env.ts` — Playwright environment setup and browser launch config
+- `subtest-implementation-registry.ts` — maps subtest IDs to their implementations
+
+## Job Queue
+
+- Embedded, SQLite-backed queue in `@/lib/queue/`.
+- Poll-based with configurable concurrency (`MAX_CONCURRENT_JOBS`).
+- Jobs have status lifecycle: `PENDING → RUNNING → COMPLETED | FAILED`.
+- Retry logic with `maxAttempts` and `lockedUntil` for distributed safety.
+
+## Progress Publishing
+
+- Live progress via `@/lib/progress.ts` using `publishLiveEvent` / `publishProgress`.
+- The `TestRun.liveSnapshot` field stores current tree + stats for the live UI.
+- Client-side hooks `use-run-progress` and `use-live-test` consume this data.
+
+## When Adding a New Test Category
+
+1. Create the runner in `@/lib/testing/`.
+2. Register it in `subtest-implementation-registry.ts`.
+3. Add the category to `@/types/test-categories.ts`.
+4. Wire it into `@/lib/test-runner.ts`.
+5. Update the wizard UI if the category should be user-selectable.

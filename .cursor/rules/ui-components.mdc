@@ -1,0 +1,51 @@
+---
+description: UI component patterns and conventions for TestFlow AI
+globs: testflow-ai/src/components/**/*.tsx
+alwaysApply: false
+---
+
+# UI Component Conventions
+
+## Design System
+
+- **shadcn/ui** primitives live in `@/components/ui/` (button, card, badge, input, label, select, textarea, tabs, accordion, dialog, dropdown-menu, checkbox, radio-group, switch, progress, scroll-area, separator, skeleton).
+- Built on **Radix UI** primitives — always use existing `@/components/ui/*` wrappers, never import Radix directly.
+- Icons from **Lucide React** (`lucide-react`).
+- Animations via **Framer Motion** (`framer-motion`).
+- Charts via **Recharts** (`recharts`).
+
+## Styling
+
+- **Tailwind CSS** with the project's CSS variable theme tokens (see `tailwind.config.ts`).
+- Use `cn()` from `@/lib/utils` for conditional class merging (clsx + tailwind-merge).
+- Dark mode via `next-themes` with class strategy (`darkMode: ["class"]`).
+- Use semantic color tokens: `primary`, `secondary`, `muted`, `accent`, `destructive`, `card`, `popover`, `border`, `input`, `ring`, `background`, `foreground`.
+- Never use raw Tailwind colors (e.g., `bg-blue-500`). Use the theme tokens.
+
+## Component Structure
+
+- Functional components only. No class components.
+- Co-locate component-specific logic. Extract reusable logic into `@/hooks/`.
+- Component files are PascalCase (`LiveTestDashboard.tsx`).
+- Use `"use client"` directive only when the component needs client-side interactivity.
+
+## Component Directories
+
+| Directory | Purpose |
+|-----------|---------|
+| `ui/` | shadcn/ui primitives — do not modify unless extending the design system |
+| `wizard/` | Test configuration wizard steps |
+| `report/` | Report viewer, executive summary, charts, findings digest |
+| `testing/` | Live test dashboard, results feed, browser viewport |
+| `dashboard/` | Dashboard-specific UI (navigation) |
+| `new-test/` | Quick audit launcher |
+
+## Providers
+
+Session and theme providers are set up in `@/components/providers.tsx` and mounted in the root layout. Do not duplicate provider wrappers.
+
+## Form Handling
+
+- Use **react-hook-form** with **Zod** resolvers (`@hookform/resolvers`).
+- Validation schemas live in `@/lib/validators/`.
+- Toast notifications via **Sonner** (`sonner`).

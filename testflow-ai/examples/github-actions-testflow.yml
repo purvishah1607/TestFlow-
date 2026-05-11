@@ -1,0 +1,30 @@
+# TestFlow AI — GitHub Actions template
+# Set secrets: TESTFLOW_API_KEY, TESTFLOW_BASE_URL (e.g. https://app.example.com)
+
+name: TestFlow CI
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  testflow:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Trigger TestFlow run
+        id: trigger
+        run: |
+          RESP=$(curl -sS -X POST "${{ secrets.TESTFLOW_BASE_URL }}/api/test/create" \
+            -H "Authorization: Bearer ${{ secrets.TESTFLOW_API_KEY }}" \
+            -H "Content-Type: application/json" \
+            -d @testflow-payload.json)
+          echo "$RESP"
+          echo "run_id=$(echo "$RESP" | jq -r .id)" >> $GITHUB_OUTPUT
+
+      - name: Poll status (simplified)
+        run: |
+          echo "Poll ${{ secrets.TESTFLOW_BASE_URL }}/api/test/${{ steps.trigger.outputs.run_id }}/status"
+          # Add retry loop and fail on critical threshold as needed

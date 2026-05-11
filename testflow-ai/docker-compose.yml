@@ -1,0 +1,32 @@
+# Optional local stack: builds and runs the Next app in a container.
+# Prereqs: Docker Desktop. Copy `.env.example` → `.env` and set at least NEXTAUTH_SECRET and NEXTAUTH_URL.
+# To load that file into the container, either:
+#   - add under `testflow:` → `env_file: .env`  (Compose errors if the file is missing), or
+#   - export vars in your shell before `docker compose up`, or
+#   - bake secrets with `docker compose run` / your orchestrator’s secrets.
+#
+# From this folder:
+#   docker compose up --build
+# (If `docker compose` is unavailable, use: docker build -t testflow-ai . && docker run -d --name testflow-app -p 3000:3000 -v testflow_data:/data -e DATABASE_URL=file:/data/testflow.db --env-file .env testflow-ai)
+#
+# App: http://localhost:3000
+#
+# Note: SQLite + queue are in-process; one replica only. For local dev without Docker: `npm run dev`.
+
+services:
+  testflow:
+    build: .
+    container_name: testflow-app
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - testflow_data:/data
+    env_file:
+      - .env
+    environment:
+      # Overrides host .env when using the named volume path inside the container
+      DATABASE_URL: file:/data/testflow.db
+
+volumes:
+  testflow_data:
