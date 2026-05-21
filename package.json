@@ -1,0 +1,13 @@
+{
+  "name": "testing-tool-copy-root",
+  "private": true,
+  "description": "Delegates npm scripts into testflow-ai/ (the real Next.js app). Run npm commands here or inside testflow-ai.",
+  "scripts": {
+    "dev": "cd testflow-ai && npm run dev",
+    "build": "cd testflow-ai && npm run build",
+    "start": "cd testflow-ai && npm run start",
+    "lint": "cd testflow-ai && npm run lint",
+    "typecheck": "cd testflow-ai && npm run typecheck",
+    "install:app": "cd testflow-ai && npm install"
+  }
+}

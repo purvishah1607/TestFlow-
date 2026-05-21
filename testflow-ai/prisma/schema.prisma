@@ -1,0 +1,160 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  passwordHash  String?
+  accounts      Account[]
+  sessions      Session[]
+  testRuns      TestRun[]
+  apiKeys       ApiKey[]
+  templates     TestTemplate[]
+  createdAt     DateTime  @default(now())
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model TestRun {
+  id            String        @id @default(cuid())
+  userId        String?
+  user          User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  name          String?
+  url           String?
+  config        String
+  results       String?
+  status        String        @default("QUEUED")
+  progress      Int           @default(0)
+  currentStep   String?
+  reportUrl     String?
+  figmaImageUrl String?
+  baselineId    String?
+  score         Float?
+  isBaseline    Boolean       @default(false)
+  startedAt     DateTime?
+  finishedAt    DateTime?
+  error         String?
+  liveSnapshot  String? // tree + stats for live UI when queue/socket is unavailable
+  reports       Report[]
+  artifacts     Artifact[]
+  categories    TestCategoryResult[]
+  reportShare   ReportShare?
+  createdAt     DateTime      @default(now())
+}
+
+model TestCategoryResult {
+  id        String   @id @default(cuid())
+  testRunId String
+  testRun   TestRun  @relation(fields: [testRunId], references: [id], onDelete: Cascade)
+  category  String
+  status    String
+  score     Float?
+  findings  String?
+  subItems  String?
+}
+
+model Report {
+  id        String   @id @default(cuid())
+  testRunId String
+  testRun   TestRun  @relation(fields: [testRunId], references: [id], onDelete: Cascade)
+  format    String
+  url       String?
+  content   String?
+  createdAt DateTime @default(now())
+}
+
+model Artifact {
+  id        String   @id @default(cuid())
+  testRunId String
+  testRun   TestRun  @relation(fields: [testRunId], references: [id], onDelete: Cascade)
+  kind      String
+  path      String
+  meta      String?
+  createdAt DateTime @default(now())
+}
+
+model ApiKey {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  keyPrefix  String
+  keyHash    String
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+}
+
+model TestTemplate {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  config    String
+  createdAt DateTime @default(now())
+}
+
+model ReportShare {
+  id        String   @id @default(cuid())
+  testRunId String   @unique
+  testRun   TestRun  @relation(fields: [testRunId], references: [id], onDelete: Cascade)
+  token     String   @unique
+  expiresAt DateTime?
+  createdAt DateTime @default(now())
+}
+
+model JobQueue {
+  id          String   @id @default(cuid())
+  type        String
+  payload     String
+  status      String   @default("PENDING")
+  attempts    Int      @default(0)
+  maxAttempts Int      @default(3)
+  error       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  startedAt   DateTime?
+  completedAt DateTime?
+  lockedUntil DateTime?
+}

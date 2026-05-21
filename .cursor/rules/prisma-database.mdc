@@ -1,0 +1,54 @@
+---
+description: Prisma and SQLite database conventions for TestFlow AI
+globs: testflow-ai/prisma/**,testflow-ai/src/lib/prisma.ts,testflow-ai/src/lib/db-utils.ts
+alwaysApply: false
+---
+
+# Database Conventions
+
+## ORM & Provider
+
+- **Prisma 5.22** with **SQLite** (`file:./testflow.db`).
+- Prisma client is a singleton exported from `@/lib/prisma`.
+
+## Schema Management
+
+- This project uses `prisma db push` — **not** `prisma migrate`. There is no `prisma/migrations/` directory.
+- After any schema change: run `npx prisma db push` then `npx prisma generate`.
+- Never add migration files or use `prisma migrate dev`.
+
+## SQLite Constraints
+
+- No native JSON column type — structured data (config, results, findings, subItems) is stored as `String` and serialized with `JSON.stringify()` / `JSON.parse()`.
+- Use helpers from `@/lib/db-utils.ts` for safe serialization/deserialization.
+- No `@default(uuid())` — use `@default(cuid())` for IDs.
+- No enums — status fields (`TestRun.status`, `JobQueue.status`) are plain `String` with application-level constants.
+- DateTime stored as ISO strings internally.
+
+## Key Models
+
+| Model | Purpose |
+|-------|---------|
+| `User` | Credentials auth, owns test runs, API keys, templates |
+| `TestRun` | Core entity: URL, JSON config/results, status, score, progress |
+| `TestCategoryResult` | Per-category scores/findings for a run |
+| `Report` | Generated reports (HTML/PDF/JSON), optional S3 URL |
+| `Artifact` | Test artifacts (screenshots, diffs) |
+| `ApiKey` | Hashed API keys for external CI integration |
+| `TestTemplate` | Saved test configurations |
+| `ReportShare` | Token-based public report sharing |
+| `JobQueue` | Embedded job queue with status, locking, retry |
+
+## Relationships
+
+- `User` → has many `TestRun`, `ApiKey`, `TestTemplate`
+- `TestRun` → has many `TestCategoryResult`, `Report`, `Artifact`; has one optional `ReportShare`
+- Cascade deletes: deleting a `TestRun` cascades to results, reports, artifacts, shares
+- Deleting a `User` sets `TestRun.userId` to null (`onDelete: SetNull`)
+
+## When Adding Fields
+
+1. Add the field to `prisma/schema.prisma`.
+2. Run `npx prisma db push` (from `testflow-ai/`).
+3. Run `npx prisma generate`.
+4. Update any TypeScript types that reference the model.

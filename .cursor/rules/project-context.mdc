@@ -1,0 +1,145 @@
+---
+description: TestFlow AI — full project context, architecture, and coding standards. Loaded in every agent session.
+alwaysApply: true
+---
+
+# TestFlow AI — Project Context
+
+## Repository
+
+- **Git remote:** `git@tree.mn:purvi.s/testflow.git`
+
+## What This Project Is
+
+TestFlow AI is an automated website quality-testing platform. Users supply URLs, configure test categories via a wizard, and the system runs Playwright, Lighthouse, OWASP ZAP, and GPT-4 Vision audits. Results stream live and compile into HTML/PDF/JSON reports with a health score.
+
+## Tech Stack
+
+- **Framework:** Next.js 14 (App Router) — all routing under `src/app/`
+- **Language:** TypeScript (strict mode, `noEmit`)
+- **Database:** Prisma 5.22 with SQLite (`file:./testflow.db`)
+- **Auth:** NextAuth v4, credentials provider, JWT sessions, bcrypt
+- **UI:** React 18, Tailwind CSS 3.4, shadcn/ui (Radix primitives), Framer Motion, Recharts, Lucide icons
+- **Testing engines:** Playwright, Puppeteer, Lighthouse 13, OWASP ZAP, OpenAI GPT-4 Vision, pixelmatch
+- **Reports:** PDFKit, custom HTML builder, optional S3 artifact storage
+- **Validation:** Zod + react-hook-form
+- **Runtime:** Node 20 LTS (min 18.17)
+
+## Workspace Layout
+
+The root `package.json` delegates all scripts into `testflow-ai/`. The actual application lives entirely inside `testflow-ai/`.
+
+Path alias: `@/*` → `./src/*` (configured in `tsconfig.json`).
+
+```
+testflow-ai/
+├── prisma/schema.prisma        # 11 models (User, TestRun, Report, Artifact, ApiKey, …)
+├── src/
+│   ├── app/                    # Pages + API routes (App Router)
+│   │   ├── (auth)/             # login, register, forgot-password, reset-password
+│   │   ├── dashboard/          # main dashboard, new-test wizard, test detail, reports, settings, history
+│   │   ├── runs/               # run list + run detail
+│   │   ├── wizard/             # test wizard
+│   │   ├── share/              # public shared report viewer
+│   │   └── api/                # 22 API route files
+│   ├── components/             # React components
+│   │   ├── ui/                 # shadcn/ui primitives (button, card, badge, input, …)
+│   │   ├── wizard/             # test wizard steps
+│   │   ├── report/             # ReportViewer, ExecutiveSummary, charts
+│   │   ├── testing/            # LiveTestDashboard, LiveResultsFeed
+│   │   ├── dashboard/          # MobileNav
+│   │   └── new-test/           # QuickAuditLauncher
+│   ├── lib/                    # Core business logic
+│   │   ├── auth.ts             # NextAuth config
+│   │   ├── prisma.ts           # Prisma client singleton
+│   │   ├── test-runner.ts      # Main test orchestrator
+│   │   ├── queue/              # Embedded SQLite-backed job queue
+│   │   ├── engines/            # playwright-session, visual-diff, zap, ai-vision
+│   │   ├── testing/            # Category runners (functional, ux, seo, security, lighthouse, figma, …)
+│   │   ├── reports/            # report-builder (HTML/PDF/JSON)
+│   │   ├── storage/s3.ts       # AWS S3 upload
+│   │   ├── server/             # Server-only: create-test-run, admin-auth, url-reachability
+│   │   ├── validators/         # Zod schemas (wizard, target-url)
+│   │   ├── ai/                 # vision-analyzer
+│   │   └── notifications/      # completion webhooks
+│   ├── hooks/                  # use-run-progress, use-live-test
+│   └── types/                  # wizard.ts, test-categories.ts, testing.types.ts
+├── scripts/                    # CLI utilities (tsx): verify-target, e2e-user-flow, smoke-capture, …
+├── docs/                       # PRDs
+└── examples/                   # CI trigger template
+```
+
+## Key Commands
+
+| Command | Purpose |
+|---------|---------|
+| `npm run dev` | Dev server on port 3000 |
+| `npm run build` | `prisma generate` + Next.js production build |
+| `npm run verify` | **lint + typecheck + build** (run before every PR) |
+| `npm run db:push` | Push Prisma schema to SQLite (no migrations) |
+| `npm run db:studio` | Prisma Studio GUI |
+| `npm run clean` | Remove `.next/` cache |
+
+## CI / Docker
+
+- **CI:** GitHub Actions — lint → typecheck → build on push/PR to main/master.
+- **Docker:** `node:20-slim` image with Playwright + Chromium. `docker compose up --build`. SQLite on a named volume — single replica only.
+
+## Database Models (Prisma)
+
+Core: `User`, `TestRun`, `TestCategoryResult`, `Report`, `Artifact`, `ApiKey`, `TestTemplate`, `ReportShare`, `JobQueue`. Config and results are stored as JSON-serialized text columns in SQLite.
+
+## Environment Variables
+
+Required: `DATABASE_URL`, `NEXTAUTH_URL`, `NEXTAUTH_SECRET`, `NEXT_PUBLIC_APP_URL`.
+Optional: `OPENAI_API_KEY`, `ZAP_API_URL`, `AWS_*` (S3), `RESEND_API_KEY` (email), queue tuning vars. See `.env.example` for the full list with documentation.
+
+---
+
+# Coding Standards
+
+## Quality Bar
+
+- Write **senior-level, production-quality** code. No shortcuts, no placeholder `// TODO` logic, no half-implementations.
+- Every change must pass `npm run verify` (lint + typecheck + build).
+
+## No Hallucinations
+
+- **Never invent** imports, function names, API endpoints, Prisma model fields, or library APIs that don't exist in the codebase.
+- **Always verify** a file or export exists before importing it. Use search tools first.
+- If unsure whether something exists, check — don't guess.
+
+## TypeScript
+
+- Strict mode is enforced. **No `any`**, no `@ts-ignore`, no `as` type assertions unless genuinely necessary and commented why.
+- Define explicit return types for exported functions.
+- Use Zod schemas (in `@/lib/validators/`) for runtime validation at API boundaries.
+
+## Imports & Paths
+
+- Always use the `@/*` path alias. Never use relative imports like `../../lib/foo`.
+- Group imports: external packages → `@/lib` → `@/components` → `@/types` → relative (co-located files only).
+
+## Error Handling
+
+- No empty `catch` blocks. Always log or rethrow with context.
+- API routes must return proper HTTP status codes and structured JSON error responses.
+
+## Code Hygiene
+
+- No `console.log` left in committed code — use structured logging or remove.
+- No dead code, no commented-out blocks, no unused variables.
+- Follow existing patterns in the codebase — don't invent new conventions without explicit justification.
+
+## File Naming
+
+- **Files:** kebab-case (`test-runner.ts`, `visual-diff.ts`)
+- **Components:** PascalCase (`LiveTestDashboard.tsx`, `ReportViewer.tsx`)
+- **Functions/variables:** camelCase
+- **Types/interfaces:** PascalCase
+
+## Before Making Changes
+
+1. Read the relevant files to understand existing patterns.
+2. Check that imports and referenced functions actually exist.
+3. After editing, verify no lint or type errors were introduced.

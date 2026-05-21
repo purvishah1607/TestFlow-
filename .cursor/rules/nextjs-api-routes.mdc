@@ -1,0 +1,51 @@
+---
+description: Conventions for Next.js API route handlers in TestFlow AI
+globs: testflow-ai/src/app/api/**/*.ts
+alwaysApply: false
+---
+
+# API Route Conventions
+
+## Structure
+
+All API routes use the Next.js App Router `route.ts` convention with named exports (`GET`, `POST`, `PUT`, `DELETE`, `PATCH`).
+
+## Authentication
+
+- Protected routes must call `getServerSession(authOptions)` from `@/lib/auth` and return 401 if no session.
+- Admin routes additionally check `@/lib/server/admin-auth`.
+- Public routes (health, share/[token]) skip session checks.
+
+## Request / Response Pattern
+
+```typescript
+import { NextRequest, NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
+import prisma from "@/lib/prisma";
+
+export async function POST(req: NextRequest) {
+  const session = await getServerSession(authOptions);
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  // Validate body with Zod schemas from @/lib/validators/
+  // Use prisma for DB access
+  // Return NextResponse.json({ ... }) with appropriate status
+}
+```
+
+## Error Handling
+
+- Wrap handler bodies in try/catch.
+- Return structured `{ error: string }` JSON with correct HTTP status codes (400, 401, 403, 404, 500).
+- Never expose stack traces or internal details in error responses.
+
+## Data Serialization
+
+SQLite stores JSON as text. Use `JSON.parse()` / `JSON.stringify()` when reading/writing config, results, and findings fields on `TestRun`, `TestCategoryResult`, etc. See patterns in `@/lib/db-utils.ts`.
+
+## Existing API Routes
+
+`auth/[...nextauth]`, `register`, `test/create`, `test/[id]/status`, `test/[id]/report`, `runs` (CRUD), `runs/[id]/cancel`, `runs/[id]/share`, `runs/[id]/baseline`, `keys`, `templates`, `precheck`, `sitemap-urls`, `ai/explain`, `health`, `share/[token]`, `admin/sqlite-backup`, `admin/db-maintenance`.
