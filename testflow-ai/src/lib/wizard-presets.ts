@@ -1,13 +1,19 @@
 import { allSubOptionIds } from "@/types/wizard";
 import type { WizardState } from "@/types/wizard";
 
-export type WizardPresetId = "marketing_smoke" | "balanced_release" | "minimal_clear";
+export type WizardPresetId = "ship_check" | "marketing_smoke" | "balanced_release" | "minimal_clear";
 
 export const WIZARD_PRESET_OPTIONS: {
   id: WizardPresetId;
   label: string;
   description: string;
 }[] = [
+  {
+    id: "ship_check",
+    label: "Ship check (multi-URL friendly)",
+    description:
+      "Real engines only: links, forms, console, semantics, UX flows, SEO, perf, and injection security on every URL you list. Skips simulated a11y/API/UI stubs.",
+  },
   {
     id: "marketing_smoke",
     label: "Marketing / corporate smoke",
@@ -57,6 +63,44 @@ export function applyWizardPreset(presetId: WizardPresetId): Pick<WizardState, "
 
   if (presetId === "minimal_clear") {
     return { categories: { ...OFF_CATEGORIES }, subOptions };
+  }
+
+  if (presetId === "ship_check") {
+    const categories: WizardState["categories"] = {
+      ...OFF_CATEGORIES,
+      ux: true,
+      functional: true,
+      security: true,
+      performance: true,
+      seo: true,
+    };
+    enable(subOptions, [
+      "ux.navigation",
+      "ux.ctaVisibility",
+      "ux.formUsability",
+      "ux.errorMessages",
+      "fn.links",
+      "fn.forms",
+      "fn.buttons",
+      "fn.console",
+      "fn.pageSemantics",
+      "fn.inputBoundary",
+      "sec.ssl",
+      "sec.headers",
+      "sec.cookies",
+      "sec.xss",
+      "sec.injectionSuite",
+      "sec.domXss",
+      "sec.openRedirect",
+      "sec.csrf",
+      "sec.sensitiveData",
+      "perf.cwv",
+      "perf.loadTime",
+      "perf.ttfb",
+      "seo.meta",
+      "seo.robots",
+    ]);
+    return { categories, subOptions };
   }
 
   if (presetId === "marketing_smoke") {

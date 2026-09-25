@@ -76,8 +76,8 @@ export async function capturePage(params: {
       120_000
     );
     const start = Date.now();
-    // "domcontentloaded" returns as soon as HTML is parsed — many publisher / infinite-scroll
-    // pages never finish "load" because of ads, beacons, or endless network activity.
+    // "domcontentloaded" returns as soon as HTML is parsed — many sites never finish "load"
+    // because of third-party scripts, beacons, or long-running network activity.
     await page.goto(params.url, {
       waitUntil: "domcontentloaded",
       timeout: navTimeout,

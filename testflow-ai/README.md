@@ -1,6 +1,6 @@
 # TestFlow AI
 
-Next.js 14 app with Prisma (SQLite), NextAuth, Playwright/Lighthouse-based test runs. Application code lives in `src/app/` and `src/`.
+**One platform to test any website** — functional, UX, UI, performance, accessibility, SEO, and security in a single run, without maintaining a separate test suite per project. Built with Next.js 14, Prisma (SQLite), NextAuth, and Playwright/Lighthouse (plus optional ZAP and OpenAI Vision). Application code lives in `src/app/` and `src/`.
 
 ## Getting started
 
@@ -22,6 +22,7 @@ Next.js 14 app with Prisma (SQLite), NextAuth, Playwright/Lighthouse-based test 
 | `npm run typecheck` | `tsc --noEmit` (strict mode) |
 | `npm run build` | Prisma generate + Next production build |
 | `npm run verify` | **lint + typecheck + build** (run before PR / demo) |
+| `npm run smoke:ship-check -- <url> [url2…]` | CLI: functional + injection security on every URL (no app DB) |
 
 CI (GitHub Actions) runs the same checks; install step uses `npm ci --ignore-scripts` plus `prisma generate` so Playwright browsers are not downloaded in CI.
 

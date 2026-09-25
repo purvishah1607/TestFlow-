@@ -84,7 +84,11 @@ export async function executeTestRun(runId: string, config: WizardState): Promis
   });
   if (existing?.status === "CANCELLED") return;
 
-  const primaryUrl = config.urls.map((u) => u.trim()).filter(Boolean)[0] ?? "";
+  const urls = config.urls.map((u) => u.trim()).filter(Boolean);
+  if (urls.length === 0) {
+    throw new Error("No valid URLs provided.");
+  }
+  const primaryUrl = urls[0] ?? "";
   await prisma.testRun.update({
     where: { id: runId },
     data: {
@@ -97,12 +101,13 @@ export async function executeTestRun(runId: string, config: WizardState): Promis
     },
   });
   await publishProgress({ runId, progress: 2, step: "Initializing engines" });
-  await emitLog(runId, `Starting TestFlow run for ${primaryUrl || "URL"}`, "info");
-
-  const urls = config.urls.map((u) => u.trim()).filter(Boolean);
-  if (urls.length === 0) {
-    throw new Error("No valid URLs provided.");
-  }
+  await emitLog(
+    runId,
+    urls.length > 1 ?
+      `Starting TestFlow run for ${urls.length} URL(s); functional, UX, SEO, and security probes run on each.`
+    : `Starting TestFlow run for ${primaryUrl || "URL"}`,
+    "info"
+  );
 
   const matrix = buildDeviceBrowserMatrix(config.devices, config.browsers);
   const primary = matrix[0]!;
@@ -513,7 +518,7 @@ export async function executeTestRun(runId: string, config: WizardState): Promis
           step: `UX ${uxI}/${matrix.length} (${envLabel(uxDev, uxBr)})`,
         });
         const audit = await runUxPlaywrightAudit({
-          url: urls[0],
+          urls,
           browser: uxBr,
           viewport: viewportFor(uxDev),
           enabledSubTests: uxSubs.map((s) => s.id),
@@ -645,7 +650,7 @@ export async function executeTestRun(runId: string, config: WizardState): Promis
           step: `Functional ${fnI}/${matrix.length} (${envLabel(fnDev, fnBr)})`,
         });
         const audit = await runFunctionalPlaywrightAudit({
-          url: urls[0],
+          urls,
           browser: fnBr,
           viewport: viewportFor(fnDev),
           enabledSubTests: fnSubs.map((s) => s.id),
@@ -778,7 +783,7 @@ export async function executeTestRun(runId: string, config: WizardState): Promis
           step: `SEO ${seoI}/${matrix.length} (${envLabel(seoDev, seoBr)})`,
         });
         const seoAudit = await runSeoPlaywrightAudit({
-          url: urls[0],
+          urls,
           browser: seoBr,
           viewport: viewportFor(seoDev),
           enabledSubTests: seoSubs.map((s) => s.id),
@@ -902,7 +907,7 @@ export async function executeTestRun(runId: string, config: WizardState): Promis
           step: `Security probes ${secI}/${matrix.length} (${envLabel(secDev, secBr)})`,
         });
         const probe = await runSecurityInputProbes({
-          url: urls[0],
+          urls,
           browser: secBr,
           viewport: viewportFor(secDev),
           enabledSubTests: secSubs.map((s) => s.id),
@@ -932,6 +937,7 @@ export async function executeTestRun(runId: string, config: WizardState): Promis
       );
       securityProbes = {
         startUrl: urls[0],
+        urlsTested: urls,
         findings: mergedSecFindings,
         subTestSummaries: mergedSecSummaries,
       };
@@ -970,6 +976,7 @@ export async function executeTestRun(runId: string, config: WizardState): Promis
       await emitLog(runId, `Security probes failed: ${msg}`, "error");
       securityProbes = {
         startUrl: urls[0],
+        urlsTested: urls,
         findings: [
           {
             severity: "HIGH",

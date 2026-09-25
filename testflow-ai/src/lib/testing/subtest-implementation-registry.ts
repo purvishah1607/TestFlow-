@@ -173,11 +173,29 @@ export const SUBTEST_IMPLEMENTATION: Record<string, SubtestImplEntry> = {
   },
 
   "sec.ssl": SEC_PROBE,
-  "sec.xss": SEC_PROBE,
+  "sec.xss": {
+    fidelity: "real_per_sub",
+    verifyInResults: "security.inputProbes.subTestSummaries.sec.xss",
+    notes: "Multi-payload input reflection and script-execution dialog probe.",
+  },
+  "sec.injectionSuite": {
+    fidelity: "real_per_sub",
+    verifyInResults: "security.inputProbes.subTestSummaries.sec.injectionSuite",
+    notes: "Input injection payloads, query-string reflection, and dangerous DOM sink heuristics.",
+  },
+  "sec.domXss": {
+    fidelity: "real_per_sub",
+    verifyInResults: "security.inputProbes.subTestSummaries.sec.domXss",
+    notes: "Navigates with common query params containing markup probes.",
+  },
   "sec.sqli": SEC_PROBE,
   "sec.csrf": SEC_PROBE,
   "sec.headers": SEC_PROBE,
-  "sec.cookies": SEC_PROBE,
+  "sec.cookies": {
+    fidelity: "real_per_sub",
+    verifyInResults: "security.inputProbes.subTestSummaries.sec.cookies",
+    notes: "Inspects Secure, HttpOnly, and SameSite on cookies set after navigation.",
+  },
   "sec.sensitiveData": SEC_PROBE,
   "sec.openRedirect": SEC_PROBE,
   "sec.cors": SEC_PROBE,

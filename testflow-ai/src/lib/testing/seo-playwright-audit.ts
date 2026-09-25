@@ -227,7 +227,8 @@ async function auditRobots(page: Page, origin: string): Promise<SeoFinding[]> {
 }
 
 export async function runSeoPlaywrightAudit(params: {
-  url: string;
+  url?: string;
+  urls?: string[];
   browser: WizardBrowser;
   viewport: { width: number; height: number };
   enabledSubTests: string[];
@@ -241,13 +242,17 @@ export async function runSeoPlaywrightAudit(params: {
   findings: SeoFinding[];
   subTestSummaries: Record<string, { passed: boolean; findingCount: number; failed: boolean }>;
   startUrl: string;
+  urlsTested: string[];
 }> {
   const navTimeout = Math.min(Math.max(params.navigationTimeoutMs ?? 60_000, 15_000), 120_000);
   const engine = pickBrowser(params.browser);
   const ownsBrowser = !params.sharedBrowser;
   const browser: Browser =
     params.sharedBrowser ?? (await engine.launch({ ...playwrightLaunchOptions() }));
-  const startUrl = params.url;
+  const urlList =
+    params.urls?.map((u) => u.trim()).filter(Boolean) ??
+    (params.url?.trim() ? [params.url.trim()] : []);
+  const startUrl = urlList[0] ?? "";
   const allFindings: SeoFinding[] = [];
   const subTestSummaries: Record<string, { passed: boolean; findingCount: number; failed: boolean }> = {};
 
@@ -261,50 +266,67 @@ export async function runSeoPlaywrightAudit(params: {
         : undefined,
       extraHTTPHeaders: params.oauthToken ? { Authorization: `Bearer ${params.oauthToken}` } : undefined,
     });
-    if (params.cookieHeader) {
-      const host = new URL(startUrl).hostname;
-      const cookies = params.cookieHeader.split(";").map((c) => c.trim()).filter(Boolean);
-      await context.addCookies(
-        cookies.map((pair) => {
-          const idx = pair.indexOf("=");
-          const name = idx > -1 ? pair.slice(0, idx) : pair;
-          const value = idx > -1 ? pair.slice(idx + 1) : "";
-          return { name, value, domain: host, path: "/" };
-        })
-      );
-    }
-    const page = await context.newPage();
-    await page.goto(startUrl, { waitUntil: "domcontentloaded", timeout: navTimeout });
-    await delay(400);
-    const origin = new URL(page.url()).origin;
-
-    for (const subId of params.enabledSubTests) {
-      try {
-        let subFindings: SeoFinding[] = [];
-        if (subId === "seo.meta") {
-          subFindings = await auditSeoMeta(page);
-        } else if (subId === "seo.structured") {
-          subFindings = await auditStructuredData(page);
-        } else if (subId === "seo.robots") {
-          subFindings = await auditRobots(page, origin);
-        }
-        for (const f of subFindings) allFindings.push(f);
-        subTestSummaries[subId] = {
-          findingCount: subFindings.length,
-          failed: subFails(subFindings),
-          passed: !subFails(subFindings),
-        };
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        allFindings.push({
-          severity: "MEDIUM",
-          title: `SEO sub-test error: ${subId}`,
-          detail: msg,
-          why: "The runner hit an exception while executing this check.",
-          subTestId: subId,
-        });
-        subTestSummaries[subId] = { findingCount: 1, failed: true, passed: false };
+    for (const pageUrl of urlList) {
+      if (params.cookieHeader) {
+        const host = new URL(pageUrl).hostname;
+        const cookies = params.cookieHeader.split(";").map((c) => c.trim()).filter(Boolean);
+        await context.addCookies(
+          cookies.map((pair) => {
+            const idx = pair.indexOf("=");
+            const name = idx > -1 ? pair.slice(0, idx) : pair;
+            const value = idx > -1 ? pair.slice(idx + 1) : "";
+            return { name, value, domain: host, path: "/" };
+          })
+        );
       }
+      const page = await context.newPage();
+      await page.goto(pageUrl, { waitUntil: "domcontentloaded", timeout: navTimeout });
+      await delay(400);
+      const origin = new URL(page.url()).origin;
+
+      for (const subId of params.enabledSubTests) {
+        try {
+          let subFindings: SeoFinding[] = [];
+          if (subId === "seo.meta") {
+            subFindings = await auditSeoMeta(page);
+          } else if (subId === "seo.structured") {
+            subFindings = await auditStructuredData(page);
+          } else if (subId === "seo.robots") {
+            subFindings = await auditRobots(page, origin);
+          }
+          const tagged = subFindings.map((f) => ({
+            ...f,
+            detail:
+              urlList.length > 1 ?
+                `[URL → ${pageUrl}] ${f.detail ?? f.title}`
+              : f.detail,
+          }));
+          for (const f of tagged) allFindings.push(f);
+          const failed = subFails(tagged);
+          const prev = subTestSummaries[subId];
+          subTestSummaries[subId] = {
+            findingCount: (prev?.findingCount ?? 0) + tagged.length,
+            failed: (prev?.failed ?? false) || failed,
+            passed: prev ? prev.passed && !failed : !failed,
+          };
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          allFindings.push({
+            severity: "MEDIUM",
+            title: `SEO sub-test error: ${subId}`,
+            detail: urlList.length > 1 ? `[URL → ${pageUrl}] ${msg}` : msg,
+            why: "The runner hit an exception while executing this check.",
+            subTestId: subId,
+          });
+          const prev = subTestSummaries[subId];
+          subTestSummaries[subId] = {
+            findingCount: (prev?.findingCount ?? 0) + 1,
+            failed: true,
+            passed: false,
+          };
+        }
+      }
+      await page.close();
     }
 
     await context.close();
@@ -312,5 +334,5 @@ export async function runSeoPlaywrightAudit(params: {
     if (ownsBrowser) await browser.close();
   }
 
-  return { findings: allFindings, subTestSummaries, startUrl };
+  return { findings: allFindings, subTestSummaries, startUrl, urlsTested: urlList };
 }

@@ -9,7 +9,18 @@ import {
 import type { SeverityLevel } from "@/types/testing.types";
 import type { BrowserType as WizardBrowser } from "@/types/wizard";
 import { playwrightLaunchOptions } from "@/lib/testing/playwright-env";
-import { probeReflectedMarkupInInputs } from "@/lib/testing/markup-reflection-probe";
+import {
+  probeDangerousDomSinks,
+  probeInputInjectionSuite,
+  probeQueryStringInjection,
+} from "@/lib/testing/injection-probes";
+import {
+  probeClickjacking,
+  probeKnownVulnerableScriptRefs,
+  probeMixedContent,
+  probeSecurityTxt,
+  probeStoredXssViaForm,
+} from "@/lib/testing/security-advanced-probes";
 
 const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -209,8 +220,79 @@ async function stubInfo(subId: string, title: string, why: string): Promise<Secu
   return [{ severity: "INFO", title, why, subTestId: subId }];
 }
 
+async function probeCookieFlags(page: Page, startUrl: string): Promise<SecurityProbeFinding[]> {
+  const findings: SecurityProbeFinding[] = [];
+  let cookies: { name: string; secure: boolean; httpOnly: boolean; sameSite: string }[] = [];
+  try {
+    const raw = await page.context().cookies(startUrl);
+    cookies = raw.map((c) => ({
+      name: c.name,
+      secure: c.secure,
+      httpOnly: c.httpOnly,
+      sameSite: c.sameSite,
+    }));
+  } catch (e) {
+    findings.push({
+      severity: "MEDIUM",
+      title: "Could not read cookies for this origin",
+      detail: e instanceof Error ? e.message : String(e),
+      why: "Cookie inspection needs a successful navigation to the target origin.",
+      subTestId: "sec.cookies",
+    });
+    return findings;
+  }
+  if (cookies.length === 0) {
+    return stubInfo(
+      "sec.cookies",
+      "No cookies set on this page load",
+      "Session cookies may appear only after login or on other paths."
+    );
+  }
+  const insecure = cookies.filter((c) => !c.secure && startUrl.startsWith("https:"));
+  const noHttpOnly = cookies.filter((c) => !c.httpOnly);
+  const laxNone = cookies.filter((c) => c.sameSite === "None" && !c.secure);
+  if (insecure.length > 0) {
+    findings.push({
+      severity: "HIGH",
+      title: "Cookies missing Secure flag on HTTPS site",
+      detail: insecure.map((c) => c.name).slice(0, 12).join(", "),
+      why: "Without Secure, cookies can be sent over plaintext HTTP if mixed content exists.",
+      subTestId: "sec.cookies",
+    });
+  }
+  if (laxNone.length > 0) {
+    findings.push({
+      severity: "MEDIUM",
+      title: "SameSite=None cookies without Secure",
+      detail: laxNone.map((c) => c.name).join(", "),
+      why: "Browsers require Secure for SameSite=None; misconfiguration breaks sessions or weakens protection.",
+      subTestId: "sec.cookies",
+    });
+  }
+  if (noHttpOnly.length > 0 && noHttpOnly.length === cookies.length) {
+    findings.push({
+      severity: "LOW",
+      title: "No HttpOnly cookies detected",
+      detail: `${cookies.length} cookie(s) — none marked HttpOnly.`,
+      why: "HttpOnly reduces theft via XSS; session cookies should usually be HttpOnly.",
+      subTestId: "sec.cookies",
+    });
+  }
+  if (findings.length === 0) {
+    findings.push({
+      severity: "INFO",
+      title: "Cookie flags look reasonable on initial load",
+      detail: `${cookies.length} cookie(s) inspected.`,
+      why: "Review auth/session cookies after login flows separately.",
+      subTestId: "sec.cookies",
+    });
+  }
+  return findings;
+}
+
 export async function runSecurityInputProbes(params: {
-  url: string;
+  /** One or more URLs — each is probed in the same browser session (sequential). */
+  urls: string[];
   browser: WizardBrowser;
   viewport: { width: number; height: number };
   enabledSubTests: string[];
@@ -222,33 +304,78 @@ export async function runSecurityInputProbes(params: {
   findings: SecurityProbeFinding[];
   subTestSummaries: Record<string, { passed: boolean; findingCount: number; failed: boolean }>;
   startUrl: string;
+  urlsTested: string[];
 }> {
   const navTimeout = Math.min(Math.max(params.navigationTimeoutMs ?? 60_000, 15_000), 120_000);
   const engine = pickBrowser(params.browser);
   const browser: Browser = await engine.launch({ ...playwrightLaunchOptions() });
-  const startUrl = params.url;
+  const urlList = params.urls.map((u) => u.trim()).filter(Boolean);
+  const startUrl = urlList[0] ?? "";
   const allFindings: SecurityProbeFinding[] = [];
   const subTestSummaries: Record<string, { passed: boolean; findingCount: number; failed: boolean }> = {};
 
-  const runProbeForSub = async (page: Page, subId: string): Promise<SecurityProbeFinding[]> => {
+  const tagUrl = (url: string, rows: SecurityProbeFinding[]): SecurityProbeFinding[] =>
+    rows.map((r) => ({
+      ...r,
+      detail: `[URL → ${url}] ${r.detail ?? r.title}`,
+    }));
+
+  const runProbeForSub = async (page: Page, subId: string, pageUrl: string): Promise<SecurityProbeFinding[]> => {
     if (subId === "sec.xss") {
-      const rows = await probeReflectedMarkupInInputs(page);
-      return rows.map((r) => ({ ...r, subTestId: "sec.xss" }));
+      const rows = await probeInputInjectionSuite(page);
+      return tagUrl(pageUrl, rows.map((r) => ({ ...r, subTestId: "sec.xss" })));
     }
-    if (subId === "sec.sqli") return probeSqliHeuristic(page);
-    if (subId === "sec.openRedirect") return probeOpenRedirectLinks(page);
-    if (subId === "sec.headers") return probeResponseHeaders(page, startUrl);
-    if (subId === "sec.csrf") return probeCsrfForms(page);
+    if (subId === "sec.injectionSuite") {
+      const inputRows = await probeInputInjectionSuite(page);
+      const queryRows = await probeQueryStringInjection(page, pageUrl);
+      const sinkRows = await probeDangerousDomSinks(page);
+      return tagUrl(
+        pageUrl,
+        [...inputRows, ...queryRows, ...sinkRows].map((r) => ({ ...r, subTestId: "sec.injectionSuite" }))
+      );
+    }
+    if (subId === "sec.domXss") {
+      const rows = await probeQueryStringInjection(page, pageUrl);
+      return tagUrl(pageUrl, rows.map((r) => ({ ...r, subTestId: "sec.domXss" })));
+    }
+    if (subId === "sec.storedXss") {
+      const rows = await probeStoredXssViaForm(page, pageUrl);
+      return tagUrl(pageUrl, rows.map((r) => ({ ...r, subTestId: "sec.storedXss" })));
+    }
+    if (subId === "sec.clickjacking") {
+      const rows = await probeClickjacking(page, pageUrl);
+      return tagUrl(pageUrl, rows.map((r) => ({ ...r, subTestId: "sec.clickjacking" })));
+    }
+    if (subId === "sec.mixedContent") {
+      const rows = await probeMixedContent(page);
+      return tagUrl(pageUrl, rows.map((r) => ({ ...r, subTestId: "sec.mixedContent" })));
+    }
+    if (subId === "sec.securityTxt") {
+      const origin = new URL(pageUrl).origin;
+      const rows = await probeSecurityTxt(page, origin);
+      return tagUrl(pageUrl, rows.map((r) => ({ ...r, subTestId: "sec.securityTxt" })));
+    }
+    if (subId === "sec.vulnerableDeps") {
+      const rows = await probeKnownVulnerableScriptRefs(page);
+      return tagUrl(pageUrl, rows.map((r) => ({ ...r, subTestId: "sec.vulnerableDeps" })));
+    }
+    if (subId === "sec.sqli") return tagUrl(pageUrl, await probeSqliHeuristic(page));
+    if (subId === "sec.openRedirect") return tagUrl(pageUrl, await probeOpenRedirectLinks(page));
+    if (subId === "sec.headers") return tagUrl(pageUrl, await probeResponseHeaders(page, pageUrl));
+    if (subId === "sec.csrf") return tagUrl(pageUrl, await probeCsrfForms(page));
     if (subId === "sec.ssl") {
       const u = new URL(page.url());
       if (u.protocol === "https:") {
-        return stubInfo(
-          subId,
-          "Page loaded over HTTPS",
-          "Certificate validity and chain trust are not fully validated here; use SSL Labs or platform tools for deep TLS review."
+        return tagUrl(
+          pageUrl,
+          await stubInfo(
+            subId,
+            "Page loaded over HTTPS",
+            "Certificate validity and chain trust are not fully validated here; use SSL Labs or platform tools for deep TLS review."
+          )
         );
       }
-      return [
+      return tagUrl(pageUrl, [
         {
           severity: "HIGH",
           title: "Page is not served over HTTPS",
@@ -256,20 +383,16 @@ export async function runSecurityInputProbes(params: {
           why: "Credentials and tokens should not be sent over plaintext HTTP.",
           subTestId: "sec.ssl",
         },
-      ];
+      ]);
     }
     if (subId === "sec.cookies") {
-      return stubInfo(
-        subId,
-        "Cookie flags (HttpOnly / Secure / SameSite)",
-        "Automated SameSite/HttpOnly checks need response Set-Cookie headers from your stack; use browser devtools or ZAP for a full view."
-      );
+      return tagUrl(pageUrl, await probeCookieFlags(page, pageUrl));
     }
     if (subId === "sec.sensitiveData") {
       const html = await page.content();
       const apiKeyLike = /(api[_-]?key|secret|private[_-]?key)\s*[:=]\s*['"][\w-]{20,}/i.test(html);
       if (apiKeyLike) {
-        return [
+        return tagUrl(pageUrl, [
           {
             severity: "CRITICAL",
             title: "Possible secret-like string in HTML source",
@@ -277,26 +400,43 @@ export async function runSecurityInputProbes(params: {
             why: "Secrets in HTML are visible to every visitor and search engine caches.",
             subTestId: "sec.sensitiveData",
           },
-        ];
+        ]);
       }
-      return stubInfo(subId, "No obvious secret patterns in HTML", "Heuristic only; review network JSON and JS bundles separately.");
+      return tagUrl(
+        pageUrl,
+        await stubInfo(subId, "No obvious secret patterns in HTML", "Heuristic only; review network JSON and JS bundles separately.")
+      );
     }
     if (subId === "sec.cors") {
-      return stubInfo(
-        subId,
-        "CORS policy not fully tested in-browser",
-        "Accurate CORS testing requires controlled cross-origin requests; OWASP ZAP or custom API tests are better suited."
+      return tagUrl(
+        pageUrl,
+        await stubInfo(
+          subId,
+          "CORS policy not fully tested in-browser",
+          "Accurate CORS testing requires controlled cross-origin requests; OWASP ZAP or custom API tests are better suited."
+        )
       );
     }
     if (subId === "sec.rateLimit") {
-      return stubInfo(
-        subId,
-        "Rate limiting not stress-tested here",
-        "This runner does not send sustained traffic; use dedicated stress tools or API fuzzing for rate-limit behavior."
+      return tagUrl(
+        pageUrl,
+        await stubInfo(
+          subId,
+          "Rate limiting not stress-tested here",
+          "This runner does not send sustained traffic; use dedicated stress tools or API fuzzing for rate-limit behavior."
+        )
       );
     }
-    return stubInfo(subId, `Check ${subId}`, "No dedicated Playwright probe is mapped for this checkbox yet.");
+    return tagUrl(
+      pageUrl,
+      await stubInfo(subId, `Check ${subId}`, "No dedicated Playwright probe is mapped for this checkbox yet.")
+    );
   };
+
+  if (urlList.length === 0) {
+    await browser.close();
+    return { findings: [], subTestSummaries: {}, startUrl: "", urlsTested: [] };
+  }
 
   try {
     const context = await browser.newContext({
@@ -308,46 +448,64 @@ export async function runSecurityInputProbes(params: {
         : undefined,
       extraHTTPHeaders: params.oauthToken ? { Authorization: `Bearer ${params.oauthToken}` } : undefined,
     });
-    if (params.cookieHeader) {
-      const host = new URL(startUrl).hostname;
-      const cookies = params.cookieHeader.split(";").map((c) => c.trim()).filter(Boolean);
-      await context.addCookies(
-        cookies.map((pair) => {
-          const idx = pair.indexOf("=");
-          const name = idx > -1 ? pair.slice(0, idx) : pair;
-          const value = idx > -1 ? pair.slice(idx + 1) : "";
-          return { name, value, domain: host, path: "/" };
-        })
-      );
-    }
-    const page = await context.newPage();
-    await page.goto(startUrl, { waitUntil: "domcontentloaded", timeout: navTimeout });
-    await delay(500);
 
-    for (const subId of params.enabledSubTests) {
-      try {
-        if (subId !== "sec.xss" && subId !== "sec.sqli") {
-          await page.goto(startUrl, { waitUntil: "domcontentloaded", timeout: navTimeout }).catch(() => {});
-          await delay(200);
-        }
-        const subFindings = await runProbeForSub(page, subId);
-        for (const f of subFindings) allFindings.push(f);
-        subTestSummaries[subId] = {
-          findingCount: subFindings.length,
-          failed: subFails(subFindings),
-          passed: !subFails(subFindings),
-        };
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        allFindings.push({
-          severity: "MEDIUM",
-          title: `Security probe error: ${subId}`,
-          detail: msg,
-          why: "The probe threw before completing.",
-          subTestId: subId,
-        });
-        subTestSummaries[subId] = { findingCount: 1, failed: true, passed: false };
+    for (const pageUrl of urlList) {
+      if (params.cookieHeader) {
+        const host = new URL(pageUrl).hostname;
+        const cookiePairs = params.cookieHeader.split(";").map((c) => c.trim()).filter(Boolean);
+        await context.addCookies(
+          cookiePairs.map((pair) => {
+            const idx = pair.indexOf("=");
+            const name = idx > -1 ? pair.slice(0, idx) : pair;
+            const value = idx > -1 ? pair.slice(idx + 1) : "";
+            return { name, value, domain: host, path: "/" };
+          })
+        );
       }
+
+      const page = await context.newPage();
+      await page.goto(pageUrl, { waitUntil: "domcontentloaded", timeout: navTimeout });
+      await delay(500);
+
+      for (const subId of params.enabledSubTests) {
+        try {
+          const needsReload =
+            subId !== "sec.xss" &&
+            subId !== "sec.sqli" &&
+            subId !== "sec.injectionSuite" &&
+            subId !== "sec.domXss" &&
+            subId !== "sec.storedXss";
+          if (needsReload) {
+            await page.goto(pageUrl, { waitUntil: "domcontentloaded", timeout: navTimeout }).catch(() => {});
+            await delay(200);
+          }
+          const subFindings = await runProbeForSub(page, subId, pageUrl);
+          for (const f of subFindings) allFindings.push(f);
+          const failed = subFails(subFindings);
+          const prev = subTestSummaries[subId];
+          subTestSummaries[subId] = {
+            findingCount: (prev?.findingCount ?? 0) + subFindings.length,
+            failed: (prev?.failed ?? false) || failed,
+            passed: prev ? prev.passed && !failed : !failed,
+          };
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          allFindings.push({
+            severity: "MEDIUM",
+            title: `Security probe error: ${subId}`,
+            detail: `[URL → ${pageUrl}] ${msg}`,
+            why: "The probe threw before completing.",
+            subTestId: subId,
+          });
+          const prev = subTestSummaries[subId];
+          subTestSummaries[subId] = {
+            findingCount: (prev?.findingCount ?? 0) + 1,
+            failed: true,
+            passed: false,
+          };
+        }
+      }
+      await page.close();
     }
 
     await context.close();
@@ -355,5 +513,5 @@ export async function runSecurityInputProbes(params: {
     await browser.close();
   }
 
-  return { findings: allFindings, subTestSummaries, startUrl };
+  return { findings: allFindings, subTestSummaries, startUrl, urlsTested: urlList };
 }

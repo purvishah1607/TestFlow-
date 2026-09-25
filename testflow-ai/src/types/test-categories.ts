@@ -99,7 +99,13 @@ export const TEST_CATEGORIES: TestCategory[] = [
     color: "#EF4444",
     subTests: [
       { id: "sec.ssl", label: "SSL/TLS certificate check", severity: "critical" },
-      { id: "sec.xss", label: "XSS vulnerability scan", severity: "critical" },
+      { id: "sec.xss", label: "XSS vulnerability scan (input reflection & execution)", severity: "critical" },
+      {
+        id: "sec.injectionSuite",
+        label: "Injection suite (multi-payload + query string + DOM sinks)",
+        severity: "critical",
+      },
+      { id: "sec.domXss", label: "Query-string / URL parameter XSS probe", severity: "critical" },
       { id: "sec.sqli", label: "SQL injection detection", severity: "critical" },
       { id: "sec.csrf", label: "CSRF protection check", severity: "high" },
       { id: "sec.headers", label: "Security headers analysis", severity: "high" },

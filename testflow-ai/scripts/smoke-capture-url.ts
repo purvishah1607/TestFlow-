@@ -1,13 +1,11 @@
 /**
- * Smoke-test Playwright capture against a tall / infinite-scroll URL (no DB/auth).
+ * Smoke-test Playwright capture against a URL (no DB/auth).
  * Usage: npx tsx scripts/smoke-capture-url.ts [url]
  */
 import "dotenv/config";
 import { capturePage } from "../src/lib/engines/playwright-session";
 
-const url =
-  process.argv[2] ??
-  "https://demoproducts.online/ui/qa/infinite-scroll.html?tpid=T63OX31&pagesize=700x3000&pub=billboard#&bytes=1";
+const url = process.argv[2] ?? "https://example.com";
 
 async function main() {
   console.log("URL:", url);

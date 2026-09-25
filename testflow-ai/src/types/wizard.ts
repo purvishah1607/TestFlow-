@@ -128,7 +128,9 @@ export const CATEGORY_DEFS: {
     icon: "🔒",
     subOptions: [
       { id: "sec.ssl", label: "SSL/TLS certificate check" },
-      { id: "sec.xss", label: "XSS vulnerability scan" },
+      { id: "sec.xss", label: "XSS vulnerability scan (input reflection & execution)" },
+      { id: "sec.injectionSuite", label: "Injection suite (multi-payload + query string + DOM sinks)" },
+      { id: "sec.domXss", label: "Query-string / URL parameter XSS probe" },
       { id: "sec.sqli", label: "SQL injection detection" },
       { id: "sec.csrf", label: "CSRF protection check" },
       { id: "sec.headers", label: "Security headers analysis" },

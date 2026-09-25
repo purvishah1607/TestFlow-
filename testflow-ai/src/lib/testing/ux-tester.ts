@@ -867,7 +867,8 @@ function subFails(severities: UxFinding[]): boolean {
 }
 
 export async function runUxPlaywrightAudit(params: {
-  url: string;
+  url?: string;
+  urls?: string[];
   browser: WizardBrowser;
   viewport: { width: number; height: number };
   enabledSubTests: string[];
@@ -879,11 +880,15 @@ export async function runUxPlaywrightAudit(params: {
   findings: UxFinding[];
   subTestSummaries: Record<string, { passed: boolean; findingCount: number; failed: boolean }>;
   startUrl: string;
+  urlsTested: string[];
 }> {
   const navTimeout = Math.min(Math.max(params.navigationTimeoutMs ?? 60_000, 15_000), 120_000);
   const engine = pickBrowser(params.browser);
   const browser: Browser = await engine.launch({ ...playwrightLaunchOptions() });
-  const startUrl = params.url;
+  const urlList =
+    params.urls?.map((u) => u.trim()).filter(Boolean) ??
+    (params.url?.trim() ? [params.url.trim()] : []);
+  const startUrl = urlList[0] ?? "";
   const allFindings: UxFinding[] = [];
   const subTestSummaries: Record<string, { passed: boolean; findingCount: number; failed: boolean }> = {};
 
@@ -897,46 +902,61 @@ export async function runUxPlaywrightAudit(params: {
         : undefined,
       extraHTTPHeaders: params.oauthToken ? { Authorization: `Bearer ${params.oauthToken}` } : undefined,
     });
-    if (params.cookieHeader) {
-      const cookies = params.cookieHeader.split(";").map((c) => c.trim()).filter(Boolean);
-      await context.addCookies(
-        cookies.map((pair) => {
-          const idx = pair.indexOf("=");
-          const name = idx > -1 ? pair.slice(0, idx) : pair;
-          const value = idx > -1 ? pair.slice(idx + 1) : "";
-          return { name, value, domain: new URL(startUrl).hostname, path: "/" };
-        })
-      );
-    }
-    const page = await context.newPage();
-    await page.goto(startUrl, { waitUntil: "domcontentloaded", timeout: navTimeout });
-    await delay(600);
-
-    for (const subId of params.enabledSubTests) {
-      const runner = SUB_RUNNERS[subId];
-      if (!runner) continue;
-      try {
-        await page.goto(startUrl, { waitUntil: "domcontentloaded", timeout: navTimeout }).catch(() => {});
-        await delay(200);
-        const subFindings = await runner(page, context, startUrl);
-        for (const f of subFindings) {
-          allFindings.push(f);
-        }
-        subTestSummaries[subId] = {
-          findingCount: subFindings.length,
-          failed: subFails(subFindings),
-          passed: !subFails(subFindings),
-        };
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        allFindings.push({
-          severity: "MEDIUM",
-          title: `UX sub-test runner error: ${subId}`,
-          detail: msg,
-          subTestId: subId,
-        });
-        subTestSummaries[subId] = { findingCount: 1, failed: true, passed: false };
+    for (const pageUrl of urlList) {
+      if (params.cookieHeader) {
+        const cookies = params.cookieHeader.split(";").map((c) => c.trim()).filter(Boolean);
+        await context.addCookies(
+          cookies.map((pair) => {
+            const idx = pair.indexOf("=");
+            const name = idx > -1 ? pair.slice(0, idx) : pair;
+            const value = idx > -1 ? pair.slice(idx + 1) : "";
+            return { name, value, domain: new URL(pageUrl).hostname, path: "/" };
+          })
+        );
       }
+      const page = await context.newPage();
+      await page.goto(pageUrl, { waitUntil: "domcontentloaded", timeout: navTimeout });
+      await delay(600);
+
+      for (const subId of params.enabledSubTests) {
+        const runner = SUB_RUNNERS[subId];
+        if (!runner) continue;
+        try {
+          await page.goto(pageUrl, { waitUntil: "domcontentloaded", timeout: navTimeout }).catch(() => {});
+          await delay(200);
+          const subFindings = await runner(page, context, pageUrl);
+          const tagged = subFindings.map((f) => ({
+            ...f,
+            detail:
+              urlList.length > 1 ?
+                `[URL → ${pageUrl}] ${f.detail ?? f.title}`
+              : f.detail,
+          }));
+          for (const f of tagged) allFindings.push(f);
+          const failed = subFails(tagged);
+          const prev = subTestSummaries[subId];
+          subTestSummaries[subId] = {
+            findingCount: (prev?.findingCount ?? 0) + tagged.length,
+            failed: (prev?.failed ?? false) || failed,
+            passed: prev ? prev.passed && !failed : !failed,
+          };
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          allFindings.push({
+            severity: "MEDIUM",
+            title: `UX sub-test runner error: ${subId}`,
+            detail: urlList.length > 1 ? `[URL → ${pageUrl}] ${msg}` : msg,
+            subTestId: subId,
+          });
+          const prev = subTestSummaries[subId];
+          subTestSummaries[subId] = {
+            findingCount: (prev?.findingCount ?? 0) + 1,
+            failed: true,
+            passed: false,
+          };
+        }
+      }
+      await page.close();
     }
 
     await context.close();
@@ -944,5 +964,5 @@ export async function runUxPlaywrightAudit(params: {
     await browser.close();
   }
 
-  return { findings: allFindings, subTestSummaries, startUrl };
+  return { findings: allFindings, subTestSummaries, startUrl, urlsTested: urlList };
 }

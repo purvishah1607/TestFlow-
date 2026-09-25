@@ -14,7 +14,7 @@ import { playwrightLaunchOptions } from "../src/lib/testing/playwright-env";
 import { runPerUrlHumanWalkthrough } from "../src/lib/testing/per-url-human-walkthrough";
 import { runSeoPlaywrightAudit } from "../src/lib/testing/seo-playwright-audit";
 
-const url = (process.argv[2] ?? "https://www.media.net/").trim();
+const url = (process.argv[2] ?? "https://example.com").trim();
 
 async function main() {
   console.log("Target:", url);

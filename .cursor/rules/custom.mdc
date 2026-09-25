@@ -1,0 +1,22 @@
+---
+description: TestFlow AI product context — mission, users, journeys, and agent behavior. Loaded every session.
+alwaysApply: true
+---
+
+# TestFlow AI — Product (always apply)
+
+**Canonical document:** `.cursor/custom.md`
+
+**Mission:** One platform so **anyone can test any website** and see **must-fix issues** without maintaining separate Playwright/Lighthouse/a11y/security suites per project. Unified wizard → run → report; honest about what was really checked.
+
+On every task, treat TestFlow AI as:
+
+- **Universal web QA** — functional, UX, UI, perf, a11y, SEO, security in one orchestrated run (not five repos of config).
+- App code in **`testflow-ai/`**; NextAuth; embedded **SQLite job queue**.
+- **Honest results** — real checks or clear INFO/stub disclosure via implementation registry; never fake green.
+- **Reduce suite sprawl** — presets, templates, API/CI; extend existing runners instead of sending users to more tools.
+- **Quality gate:** senior TypeScript, Zod at API boundaries, `npm run verify` before PR-ready work.
+
+**Remotes:** `git@tree.mn:purvi.s/testflow.git`; `git@github.com:purvishah1607/TestFlow-.git`.
+
+Read **`.cursor/custom.md`** for full narrative. Use **`project-context.mdc`** for stack and coding standards.
